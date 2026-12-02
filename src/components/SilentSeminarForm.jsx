@@ -198,6 +198,7 @@ function EquipCard({ id, name, description, icon, unitPrice, checked, quantity, 
 // ─── Initial state ──────────────────────────────────────────────────────────
 
 const MAX_OPPORTUNITY_NUMBER_LENGTH = 20
+const MAX_VENUE_NAME_LENGTH = 120
 
 const INITIAL_FORM = {
   eventName:              '',
@@ -209,6 +210,7 @@ const INITIAL_FORM = {
   loadOutDate:            '',
   shippingType:           '',
   shippingZip:            '',
+  venueName:              '',
   shippingAddress:        '',
   fullName:               '',
   email:                  '',
@@ -269,6 +271,17 @@ function getTotalHeadsets(equipment) {
        + (equipment.branded?.checked ? equipment.branded.quantity : 0)
 }
 
+// Explicit per-type quantities for the webhook payload. Unchecked items count
+// as 0 even though they keep a default quantity in state.
+function getEquipmentQuantities(equipment) {
+  const qty = (key) => (equipment[key]?.checked ? equipment[key].quantity : 0)
+  return {
+    headset_qty:     getTotalHeadsets(equipment), // standard + branded
+    transmitter_qty: qty('transmitter'),
+    branded_qty:     qty('branded'),
+  }
+}
+
 function getMinLoadInDate(totalHeadsets) {
   if (totalHeadsets < 1000) return ''
   const d = new Date()
@@ -318,6 +331,9 @@ function validate(form, equipment, liveErrors) {
   if (!form.shippingType)            errors.shippingType    = 'Please select an address type.'
   if (SHIPPING_CALCULATOR_ENABLED && !ZIP_RE.test(form.shippingZip.trim()))
                                      errors.shippingZip     = 'Please enter a valid 5-digit ZIP code.'
+  if (!form.venueName.trim())        errors.venueName       = 'Please enter the venue or hotel name.'
+  else if (form.venueName.trim().length > MAX_VENUE_NAME_LENGTH)
+                                     errors.venueName       = `Venue / hotel name must be ${MAX_VENUE_NAME_LENGTH} characters or fewer.`
   if (!form.shippingAddress.trim())  errors.shippingAddress = 'Please enter a shipping address.'
   if (!form.fullName.trim())         errors.fullName        = 'Please enter your full name.'
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
@@ -352,7 +368,7 @@ export default function SilentSeminarForm({ embedded = false }) {
   const [loading, setLoading]     = useState(false)
   const [summary, setSummary]     = useState(null)
 
-  // Shipping estimate — a quote is tied to the exact ZIP + equipment selection
+  // Shipping estimate: a quote is tied to the exact ZIP + equipment selection
   // it was calculated for (the "signature"); any change makes it stale.
   const [shippingQuote, setShippingQuote]   = useState(null)
   const [shippingStatus, setShippingStatus] = useState('idle') // idle | loading | done | error
@@ -426,7 +442,7 @@ export default function SilentSeminarForm({ embedded = false }) {
     setShippingError(null)
 
     try {
-      // Orders past the drop-ship threshold never get a parcel rate — resolve
+      // Orders past the drop-ship threshold never get a parcel rate, so resolve
       // locally without hitting the webhook. The workflow enforces this too.
       if (totalHeadsets > DROP_SHIP_THRESHOLD) {
         setShippingQuote({
@@ -456,7 +472,7 @@ export default function SilentSeminarForm({ embedded = false }) {
         data = await res.json()
         if (data.status !== 'ok') throw new Error(data.error || 'Shipping calculation failed')
       } else {
-        // Dev mode — simulate a round-trip estimate
+        // Dev mode: simulate a round-trip estimate
         await new Promise(r => setTimeout(r, 900))
         const cases = Math.ceil(totalHeadsets / 25)
         const transmitters = equipment.transmitter.quantity
@@ -518,12 +534,14 @@ export default function SilentSeminarForm({ embedded = false }) {
       load_out_date:            form.loadOutDate,
       shipping_address_type:    form.shippingType,
       shipping_zip:             form.shippingZip.trim(),
+      venue_name:               form.venueName.trim(),
       shipping_address:         form.shippingAddress,
       full_name:                form.fullName,
       email:                    form.email,
       phone:                    form.phone,
       notes:                    form.notes,
       equipment:                selectedEquipment,
+      ...getEquipmentQuantities(equipment),
       equipment_subtotal:       equipmentSubtotal,
       shipping_estimate: SHIPPING_CALCULATOR_ENABLED && shippingQuote ? {
         drop_ship:  shippingQuote.dropShip,
@@ -557,7 +575,7 @@ export default function SilentSeminarForm({ embedded = false }) {
         })
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
       } else {
-        // Dev mode — simulate delay
+        // Dev mode: simulate delay
         await new Promise(r => setTimeout(r, 1200))
       }
 
@@ -565,11 +583,12 @@ export default function SilentSeminarForm({ embedded = false }) {
         eventName:  payload.event_name,
         ...(payload.event_opportunity_number && { opportunityNumber: `Opportunity #: ${payload.event_opportunity_number}` }),
         dates:      `${payload.start_date} to ${payload.end_date}`,
-        shipping:   `${payload.shipping_address_type} — ${payload.shipping_address.split('\n')[0]}`,
+        venue:      `Venue / hotel: ${payload.venue_name}`,
+        shipping:   `Ship to ${payload.shipping_address_type}: ${payload.shipping_address.split('\n')[0]}`,
         equipment:  selectedEquipment.map(e => `${e.quantity}x ${e.item}`).join(', '),
         shippingCost: SHIPPING_CALCULATOR_ENABLED && shippingQuote
           ? (shippingQuote.dropShip
-              ? 'Shipping: drop ship — quoted separately by ShowGear'
+              ? 'Shipping: drop ship, quoted separately by ShowGear'
               : `Estimated shipping (round trip): ${formatUSD(shippingQuote.amount)}`)
           : 'Shipping costs will be calculated for your invoice',
         total: SHIPPING_CALCULATOR_ENABLED && shippingQuote && !shippingQuote.dropShip
@@ -640,7 +659,7 @@ export default function SilentSeminarForm({ embedded = false }) {
                   <path d="M22 31.5L28 37.5L40 25.5" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
                 </svg>
               </div>
-              <h2 className={styles.successTitle}>Order received — nice work!</h2>
+              <h2 className={styles.successTitle}>Order received. Nice work!</h2>
               <p className={styles.successText}>Your silent seminar order has been submitted. The ShowGear team will follow up with your official quote shortly.</p>
               <div className={styles.successDetails}>
                 {Object.values(summary).map((line, i) => (
@@ -798,6 +817,23 @@ export default function SilentSeminarForm({ embedded = false }) {
                 </div>
 
                 <div className={styles.fieldGroup}>
+                  <label className={styles.label} htmlFor="venueName">
+                    Venue / Hotel Name <span className={styles.req}>*</span>
+                  </label>
+                  <input
+                    className={`${styles.input} ${errors.venueName ? styles.inputError : ''}`}
+                    id="venueName" type="text"
+                    placeholder="e.g. Hyatt Regency Chicago"
+                    maxLength={MAX_VENUE_NAME_LENGTH}
+                    value={form.venueName}
+                    onChange={e => setField('venueName', e.target.value)}
+                    onBlur={e => setField('venueName', e.target.value.trim())}
+                    data-error={!!errors.venueName}
+                  />
+                  <FieldError message={errors.venueName} show={!!errors.venueName} />
+                </div>
+
+                <div className={styles.fieldGroup}>
                   <label className={styles.label} htmlFor="shippingAddress">
                     Shipping address <span className={styles.req}>*</span>
                   </label>
@@ -866,7 +902,7 @@ export default function SilentSeminarForm({ embedded = false }) {
                       onChange={e => setField('phone', e.target.value)}
                       data-error={!!errors.phone}
                     />
-                    <p className={styles.fieldHint}>Format: (555) 123-4567 — at least 10 digits</p>
+                    <p className={styles.fieldHint}>Format: (555) 123-4567, at least 10 digits</p>
                     <FieldError message={errors.phone} show={!!errors.phone} />
                   </div>
                 </div>
@@ -993,7 +1029,7 @@ export default function SilentSeminarForm({ embedded = false }) {
                     ) : shippingStatus === 'loading' ? (
                       <span className={styles.summaryShipping}>Calculating…</span>
                     ) : quoteIsCurrent && shippingQuote.dropShip ? (
-                      <span className={styles.summaryShipping}>Drop ship — quoted separately</span>
+                      <span className={styles.summaryShipping}>Drop ship, quoted separately</span>
                     ) : shippingIncluded ? (
                       <span className={styles.summaryItemTotal}>{formatUSD(shippingQuote.amount)}</span>
                     ) : shippingQuote || shippingStatus === 'error' ? (
@@ -1041,7 +1077,7 @@ export default function SilentSeminarForm({ embedded = false }) {
                     )}
                     {shippingQuote && !quoteIsCurrent && shippingStatus !== 'loading' && shippingStatus !== 'error' && (
                       <p className={styles.staleHint}>
-                        Your selections changed — recalculate shipping before submitting.
+                        Your selections changed. Recalculate shipping before submitting.
                       </p>
                     )}
                   </div>
