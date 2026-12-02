@@ -138,6 +138,10 @@ function EquipCard({ id, name, description, icon, unitPrice, checked, quantity, 
       }}
       onKeyDown={(e) => {
         if (locked) return
+        // Only toggle when the card itself has focus. Keys pressed in the
+        // quantity input or the -/+ buttons bubble up here and must not
+        // deselect the item.
+        if (e.target !== e.currentTarget) return
         if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); onToggle() }
       }}
       aria-pressed={locked ? undefined : checked}
