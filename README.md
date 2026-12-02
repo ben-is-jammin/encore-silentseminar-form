@@ -70,6 +70,6 @@ This serves the built `dist` output with a static file server. It does not run `
    - `VITE_N8N_WEBHOOK_URL` = your n8n webhook URL
    - `VITE_N8N_WEBHOOK_USERNAME` = your n8n basic auth username
    - `VITE_N8N_WEBHOOK_PASSWORD` = your n8n basic auth password
-6. Deploy — auto-deploys on every push to `main`
+6. Deploy. Auto-deploys on every push to `main`
 
 If you keep this app as a **Web Service** instead of a Static Site, set the run command to `npm start`. That will serve `dist` with `serve` and avoids Vite host validation errors.
